@@ -24,12 +24,16 @@ const exs=()=>[...EX,...Store.all('ex').map(e=>({...e,own:1}))].sort((a,b)=>a.n.
 const ex=id=>{const c=base.get(id);if(c){const o=Store.get('o-'+id);return o&&(o.inc||o.rt)?{...c,...(o.inc?{inc:o.inc}:{}),...(o.rt?{rt:o.rt}:{})}:c}const d=Store.get(id);return d?.k==='ex'?{...d,id,own:1}:{id,n:'Exercício apagado',m:'Outro',eq:'',lo:8,hi:12,inc:2.5,s:[],x:[],own:1}};
 let sc=null;Store.sub(()=>sc=null);
 const sess=()=>sc||(sc=Store.all('sess').sort((a,b)=>a.date.localeCompare(b.date)||(a.st||0)-(b.st||0)));
-const plans=()=>Store.all('plan').sort((a,b)=>a.n.localeCompare(b.n));
-const plan=()=>{const c=cfg(),p=c.plan&&Store.get(c.plan);return p?{...p,id:c.plan}:null};
-// dias com dia da semana: o próximo por fazer a partir de hoje; sem isso, segue a ordem do plano
-const nextOn=p=>L.nextOn(p.days,today(),d=>sess().some(s=>s.day===d.id&&s.date===today()));
-const whenTxt=p=>{const n=nextOn(p);return n?n.off===0?'Treino de hoje':n.off===1?'Amanhã':WDL[L.wd(n.date)]:'Próximo treino'};
-const nextDay=p=>{const w=nextOn(p);if(w)return w.day;const last=d=>{let m=-1;sess().forEach((s,i)=>{if(s.day===d.id)m=i});return m};return p.days.reduce((a,d)=>last(d)<last(a)?d:a)}; // o que não fazes há mais tempo
+// Treinos guardados. O documento 'p-base' guarda a lista; cópias antigas podem ter outros
+const X=(...a)=>a.map(([e,sets])=>({e,sets,lo:8,hi:12}));
+const DEF=[
+ {id:'d-pt',n:'Peito e tríceps',ex:X(['dumbbell-bench-press',3],['smith-machine-incline-bench-press',3],['butterfly',3],['triceps-pushdown',3],['cable-rope-overhead-triceps-extension',3])},
+ {id:'d-cb',n:'Costas e bíceps',ex:X(['wide-grip-lat-pulldown',3],['seated-cable-rows',4],['one-arm-dumbbell-row',3],['seated-dumbbell-curl',4],['hammer-curls',3])},
+ {id:'d-po',n:'Peito e ombro',ex:X(['incline-dumbbell-press',3],['barbell-bench-press-medium-grip',3],['butterfly',3],['machine-shoulder-military-press',3],['side-lateral-raise',3],['face-pull',3])}];
+const treinos=()=>{const a=Store.all('plan').sort((x,y)=>(y.id==='p-base')-(x.id==='p-base')).flatMap(p=>p.days.filter(d=>d.ex.length).map(d=>({...d,p:p.id})));return a.length||Store.get('p-base')?a:DEF.map(d=>({...d,p:'p-base'}))};
+const treino=id=>treinos().find(d=>d.id===id);
+const ensure=()=>{if(!Store.get('p-base'))Store.put('p-base',{k:'plan',n:'Treinos',days:treinos().some(d=>d.p!=='p-base')?[]:structuredClone(DEF)},true)};
+const ago=id=>{const l=[...sess()].reverse().find(s=>s.day===id);if(!l)return'Ainda não feito';const n=Math.round((L.D(today())-L.D(l.date))/864e5);return n<=0?'Hoje':n===1?'Ontem':n<31?'Há '+n+' dias':fd(l.date)};
 const habits=()=>Store.all('habit').sort((a,b)=>(a.ord||0)-(b.ord||0));
 const logs=()=>{const m={};for(const l of Store.all('log'))for(const[h,ds]of Object.entries(l.d))(m[h]||(m[h]=new Set)),ds.forEach(d=>m[h].add(l.id.slice(2)+'-'+String(d).padStart(2,'0')));return m};
 const doneFn=(h,lg)=>{if(h.auto){const s=new Set(sess().map(x=>x.date));return d=>s.has(d)}const s=lg[h.id]||new Set;return d=>s.has(d)};
@@ -38,7 +42,7 @@ const toggleHabit=(id,d)=>{const h=Store.get(id);if(h.auto){toast('Marca-se sozi
   const k='l-'+d.slice(0,7),l=Store.get(k)||{k:'log',d:{}},n=+d.slice(8),a=l.d[id]||[];l.d[id]=a.includes(n)?a.filter(x=>x!==n):[...a,n];Store.put(k,l)};
 const setTxt=(s,e)=>e.t?s.r+' s':(s.w?f(s.w)+' kg × ':'')+s.r+(s.w?'':' reps');
 
-// ---------- Modelos de plano ----------
+// ---------- Modelos de treino ----------
 const T=(n,...e)=>({n,e});
 const TPL=[
  {n:'Push, Pull, Legs',d:'3 dias. Empurrar, puxar e pernas',goal:3,days:[
@@ -73,23 +77,20 @@ const remove=(id,m)=>{const o=Store.get(id);Store.del(id);toast(m,()=>{Store.put
 // ---------- Anel da semana: um segmento por treino da meta ----------
 const arc=(a,b,r=54)=>{const p=t=>(64+r*Math.sin(t)).toFixed(2)+' '+(64-r*Math.cos(t)).toFixed(2);return`M${p(a)}A${r} ${r} 0 ${b-a>Math.PI?1:0} 1 ${p(b)}`};
 const ring=(n,g)=>{const s=2*Math.PI/g,q=g>1?.12:.0005;return`<svg viewBox="0 0 128 128" role="img" aria-label="${n} de ${g} treinos feitos esta semana">${Array.from({length:g},(_,i)=>`<path d="${arc(i*s+q,(i+1)*s-q)}" fill="none" stroke="var(--${i<n?'hot':'up'})" stroke-width="8" stroke-linecap="round"/>`).join('')}<text x="64" y="76" text-anchor="middle">${n}/${g}</text></svg>`};
-const nSets=d=>d.ex.reduce((a,x)=>a+x.sets,0);
 const sn=e=>e.n.split(',')[0];
 const muscles=d=>{const a=[...new Set(d.ex.map(x=>ex(x.e).m))].slice(0,3).join(', ').toLowerCase();return a?cap(a):'Sem exercícios'};
 const thumb=(e,c='th')=>e.own?`<span class="${c} noim">${ic('treinar')}</span>`:`<img class="${c}" alt="" src="${src(e.id,1)}">`;
-const thumbs=d=>`<div class="ths" aria-hidden="true">${d.ex.slice(0,5).map(x=>thumb(ex(x.e),'tq')).join('')}</div>`;
 const lines=d=>`<div class="lns">${d.ex.map(x=>{const e=ex(x.e),l=L.hist(sess(),x.e).at(-1);return`<button data-a="how" data-e="${x.e}">${thumb(e)}<b>${esc(sn(e))}</b><span>${l?.w?f(l.w)+' kg':x.sets+' séries'}</span></button>`}).join('')}</div>`;
-const tplCards=()=>'<button class="pri go" data-a="newplan">Criar plano</button><button class="txt" style="width:100%" data-a="tpls">Ver modelos</button>';
+const tlist=()=>`<div class="card ls tl">${treinos().map(d=>`<button class="row" data-a="ver" data-d="${d.id}">${thumb(ex(d.ex[0].e))}<span class="g"><b>${esc(d.n)}</b><small>${ago(d.id)}</small></span>${ic('r')}</button>`).join('')}<button class="row" data-a="free"><span class="th noim">${ic('plus')}</span><span class="g"><b>Treino livre</b><small>Escolhes os exercícios na hora</small></span>${ic('r')}</button></div>`;
 
 // ---------- Vistas ----------
 const V={};
 V.hoje=()=>{
-  const t=today(),mon=L.monday(t),S=sess(),c=cfg(),n=L.weekCount(S,mon),p=plan(),act=Store.get('active'),R=hrows(),left=c.goal-n;
+  const t=today(),mon=L.monday(t),S=sess(),c=cfg(),n=L.weekCount(S,mon),act=Store.get('active'),R=hrows(),left=c.goal-n;
   const dv=Array.from({length:7},(_,i)=>S.filter(s=>s.date===L.add(mon,i)).reduce((a,s)=>a+s.ex.flatMap(L.work).length,0)),mx=Math.max(1,...dv),tot=dv.reduce((a,b)=>a+b,0);
   let go;
-  if(act){const q=act.ex.flatMap(x=>x.sets),k=q.filter(s=>s.ok).length;go=`<div class="card nx fw"><div class="hl"><div><small>A decorrer</small><h2>${esc(act.n)}</h2></div><small>${k} de ${pl(q.length,'série','séries')}</small></div><button class="pri go" data-a="resume">Continuar treino</button></div>`}
-  else if(p?.days.length){const d=nextDay(p);go=`<div class="card nx fw"><small>${whenTxt(p)}</small><h2>${esc(d.n)}</h2><p class="mute">${esc(muscles(d))}</p>${thumbs(d)}<button class="pri go" data-a="start" data-d="${d.id}">Começar</button></div>`}
-  else go=`<div class="card fw"><h2 style="margin-bottom:12px">Ainda não tens um plano</h2>${tplCards()}<button class="txt" style="width:100%" data-a="settings">Importar cópia</button></div>`;
+  if(act){const q=act.ex.flatMap(x=>x.sets),k=q.filter(s=>s.ok).length;go=`<div class="card nx fw"><small>A decorrer</small><h2>${esc(act.n)}</h2><p class="mute">${k} de ${pl(q.length,'série','séries')}</p><button class="pri go" data-a="resume">Continuar treino</button></div>`}
+  else go=`<div class="fw"><h2 class="qh">Que treino vais fazer?</h2>${tlist()}</div>`;
   const hs=R.filter(r=>L.due(r.h,t)),dn=hs.filter(r=>r.dn(t)).length;
   return `<div class="w wide"><div class="top"><h1>${cap(fd(t,{weekday:'long'}).split('-')[0])} <span>${fd(t,{day:'numeric',month:'long'})}</span></h1>${icb('settings','gear','Definições')}</div>
   <div class="bento ho"><div class="card ce"><small>Treinos da semana</small>${ring(n,c.goal)}<small>${left>0?(left===1?'Falta 1':'Faltam '+left):'Meta cumprida'}</small></div>
@@ -101,12 +102,11 @@ const freq=h=>h.f==='d'?'Todos os dias':h.f==='x'?pl(h.x,'vez','vezes')+' por se
 const habEmpty=()=>`<p class="mute">Toca para adicionar.</p><div class="btns" style="margin-top:12px">${HAB.map((h,i)=>`<button data-a="hsug" data-i="${i}">${h.n}</button>`).join('')}</div>`;
 
 V.treinar=()=>{
-  const p=plan(),act=Store.get('active'),S=sess(),H=[...S].reverse(),lim=ui.lim||5,d=p?.days.length?p.days.find(d=>d.id===ui.dsel)||nextDay(p):null,l=d&&H.find(s=>s.day===d.id);
+  const act=Store.get('active'),H=[...sess()].reverse(),lim=ui.lim||5;
   return `<div class="w"><div class="top"><h1>Treinar</h1>${icb('settings','gear','Definições')}</div>
   ${act?`<button class="pri go" style="margin-bottom:14px" data-a="resume">Continuar: ${esc(act.n)}</button>`:''}
-  ${p?`${p.days.length>1?`<div class="seg">${p.days.map(x=>`<button data-a="dsel" data-d="${x.id}" aria-pressed="${x.id===d.id}" aria-label="${esc(x.n)}">${x.wd!=null?WDL[x.wd].slice(0,3):esc(x.n)}</button>`).join('')}</div>`:''}
-  ${d?`<div class="card nx"><h2>${esc(d.n)}</h2><p class="mute">${esc(muscles(d))}</p>${lines(d)}<button class="${act?'':'pri'} go" data-a="start" data-d="${d.id}">Começar</button></div>`:''}`:`<div class="card"><h2 style="margin-bottom:12px">Ainda não tens um plano</h2>${tplCards()}</div>`}
-  <div class="q3"><button data-a="free">${ic('plus')}Livre</button><button data-a="past">${ic('habitos')}Passado</button><button data-a="myplans">${ic('lista')}Planos</button></div>
+  ${tlist()}
+  <div class="q3 q2"><button data-a="novo">${ic('plus')}Novo treino</button><button data-a="past">${ic('habitos')}Registar passado</button></div>
   <section><div class="hd"><h2>Histórico</h2></div><div id="hist" class="card ls">${H.slice(0,lim).map(s=>`<button class="row" data-a="sess" data-s="${s.id}"><b class="g">${esc(s.n)}</b><small>${fd(s.date)}</small></button>`).join('')||'<p class="mute" style="padding:12px 0">Ainda sem treinos.</p>'}</div>${H.length>lim?'<button class="sec" data-a="more">Mostrar mais</button>':''}</section></div>`};
 
 // Editor de sessão
@@ -166,14 +166,13 @@ const listView=s=>{
 const sugTxt=(g,e,x)=>`<b>${g.k==='up'?'Sobe para '+f(g.w)+' kg':g.k==='down'?'Baixa para '+f(g.w)+' kg':'Tenta '+(g.w?f(g.w)+' kg × '+g.r:g.r+(e.t?' segundos':' repetições'))}</b>`;
 const mutate=(fn,quiet)=>{const s=cur();if(!s)return;const r=fn(s);Store.put(slot(),s,quiet);return r};
 
-// Editor de plano
-V.plano=()=>{const p=Store.get(ui.plan);if(!p){location.replace('#treinar');return''}
-  return `<div class="w"><div class="top">${icb('back','l','Voltar')}<h1>Editar plano</h1></div><label>Nome do plano<input id="pn" data-i="pn" value="${esc(p.n)}"></label><div style="height:20px"></div>
-  ${p.days.map((d,i)=>`<div class="pd"><div class="dh"><input id="dn${i}" data-i="dn" data-d="${i}" aria-label="Nome do dia ${i+1}" value="${esc(d.n)}">${icb('dmenu','dots','Opções do dia '+(i+1),`data-d="${i}"`)}</div>
-   <select id="dw${i}" data-i="dw" data-d="${i}" aria-label="Dia da semana"><option value="">Sem dia fixo</option>${WDL.map((w,k)=>`<option value="${k}" ${d.wd===k?'selected':''}>${w}</option>`).join('')}</select>
-   ${d.ex.map((x,j)=>{const e=ex(x.e);return`<div class="pe"><div class="pt">${thumb(e)}<b>${esc(e.n)}</b>${icb('pmenu','dots','Opções de '+esc(e.n),`data-d="${i}" data-j="${j}"`)}</div><div class="f">${[['sets','Séries'],['lo',e.t?'Seg. mín.':'Reps mín.'],['hi',e.t?'Seg. máx.':'Reps máx.']].map(([k,l])=>`<label>${l}<input id="p${k}${i}-${j}" inputmode="numeric" data-i="pe" data-k="${k}" data-d="${i}" data-j="${j}" value="${x[k]}"></label>`).join('')}</div></div>`}).join('')}
-   <button class="sec" data-a="padd" data-d="${i}">${ic('plus')}Adicionar exercício</button></div>`).join('')}
-  <button class="dash" data-a="dadd">${ic('plus')}Adicionar dia</button><button class="txt bad del" data-a="pdel">Apagar plano</button></div>
+// Editor de um treino
+const where=()=>{const p=Store.get(ui.plan),i=p?p.days.findIndex(d=>d.id===ui.day):-1;return i<0?null:{p,i,d:p.days[i]}};
+V.editar=()=>{const w=where();if(!w){location.replace('#treinar');return''}const{d,i}=w;
+  return `<div class="w"><div class="top">${icb('back','l','Voltar')}<h1>${ui.novo?'Novo treino':'Editar treino'}</h1></div><label>Nome<input id="dn${i}" data-i="dn" data-d="${i}" maxlength="40" value="${esc(d.n)}" placeholder="Ex.: Perna"></label>
+  <div class="pd" style="margin-top:16px">${d.ex.map((x,j)=>{const e=ex(x.e);return`<div class="pe"><div class="pt">${thumb(e)}<b>${esc(e.n)}</b>${icb('pmenu','dots','Opções de '+esc(e.n),`data-d="${i}" data-j="${j}"`)}</div><div class="f">${[['sets','Séries'],['lo',e.t?'Seg. mín.':'Reps mín.'],['hi',e.t?'Seg. máx.':'Reps máx.']].map(([k,l])=>`<label>${l}<input id="p${k}${i}-${j}" inputmode="numeric" data-i="pe" data-k="${k}" data-d="${i}" data-j="${j}" value="${x[k]}"></label>`).join('')}</div></div>`}).join('')||'<p class="mute">Adiciona o primeiro exercício.</p>'}
+   <button class="sec" data-a="padd" data-d="${i}">${ic('plus')}Adicionar exercício</button></div>
+  <button class="txt bad del" data-a="pdel">Apagar treino</button></div>
   <div class="foot"><div class="w"><button class="pri" data-a="back">Concluir</button></div></div>`};
 
 V.progresso=()=>{
@@ -277,30 +276,30 @@ async function save(name,data,type){
   const b=new Blob([data],{type}),file=new File([b],name,{type});
   try{if(navigator.canShare?.({files:[file]})&&matchMedia('(pointer:coarse)').matches){await navigator.share({files:[file]});return}}catch(e){if(e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-const newPlan=t=>{const id=uid('p-');Store.put(id,{k:'plan',n:t?t.n:'O meu plano',days:t?t.days.map(d=>({id:uid('d'),n:d.n,...(d.wd!=null?{wd:d.wd}:{}),ex:d.e.map(([e,s])=>planEx(e,s))})):[{id:uid('d'),n:'Treino A',ex:[]}]});setCfg({plan:id,...(t?{goal:t.goal}:{})});return id};
+const novoTreino=(n,exs)=>{ensure();const p=Store.get('p-base'),d={id:uid('d'),n,ex:exs};p.days.push(d);Store.put('p-base',p,true);ui.plan='p-base';ui.day=d.id;ui.novo=1;keep();closeAll();location.hash='editar'};
 const pmut=(fn,q)=>{const p=Store.get(ui.plan);fn(p);Store.put(ui.plan,p,q)};
 const swap=(a,i,j)=>{[a[i],a[j]]=[a[j],a[i]]};
 
 // ---------- Ações ----------
 const A={
  close,undo(){const u=undo;undo=null;toastEl.hidePopover();u?.()},settings,
- back(){if(route()==='plano'){const p=Store.get(ui.plan);if(p)for(const d of p.days)for(const x of d.ex)if(x.hi<x.lo)x.hi=x.lo;if(p)Store.put(ui.plan,p,true)}location.hash='treinar'},
+ back(){if(route()==='editar'){const w=where();if(w){if(!w.d.ex.length&&!Store.all('sess').some(x=>x.day===w.d.id))w.p.days.splice(w.i,1);else{if(!w.d.n.trim())w.d.n='Treino';for(const x of w.d.ex)if(x.hi<x.lo)x.hi=x.lo}Store.put(ui.plan,w.p,true)}ui.novo=0}location.hash='treinar'},
  resume(){ui.slot='active';location.hash='treino'},
- start(b){const p=plan(),d=p.days.find(d=>d.id===b.dataset.d);if(Store.get('active')){toast('Já tens um treino a decorrer');A.resume();return}if(!d.ex.length){toast('Este dia ainda não tem exercícios');A.editplan({dataset:{p:p.id}});return}begin({n:d.n,plan:p.id,day:d.id,ex:d.ex})},
+ ver(b){const id=b.dataset.d;sheet(()=>{const d=treino(id);if(!d)return['Treino','<p>Este treino foi apagado.</p>'];return[d.n,`<p class="mute">${esc(muscles(d))}</p>${lines(d)}<div class="btns" style="margin-top:16px;grid-template-columns:1fr 2fr;grid-auto-flow:row"><button data-a="edit" data-d="${id}">Editar</button><button class="pri" data-a="start" data-d="${id}">Começar</button></div>`]})},
+ edit(b){ensure();const d=treino(b.dataset.d);ui.plan=d.p;ui.day=d.id;ui.novo=0;keep();closeAll();location.hash='editar'},
+ start(b){if(Store.get('active')){closeAll();toast('Já tens um treino a decorrer');A.resume();return}ensure();const d=treino(b.dataset.d);closeAll();begin({n:d.n,plan:d.p,day:d.id,ex:d.ex})},
  free(){if(Store.get('active')){toast('Já tens um treino a decorrer');A.resume();return}begin({})},
- past(){const p=plan();sheet(()=>['Que treino fizeste?',[...(p?p.days.map(d=>`<button class="row" data-a="past2" data-d="${d.id}"><b>${esc(d.n)}</b></button>`):[]),'<button class="row" data-a="past2" data-d=""><b>Treino livre</b></button>'].join('')])},
- past2(b){const p=plan(),d=p?.days.find(d=>d.id===b.dataset.d);closeAll();begin({n:d?d.n:'Treino livre',plan:d?p.id:null,day:d?d.id:null,ex:d?d.ex:[],date:L.add(today(),-1),st:null},'editing')},
- tpl(b){newPlan(TPL[b.dataset.i]);closeAll();toast('Plano criado. Podes editá-lo em Treinar')},
- newplan(){ui.plan=newPlan();closeAll();location.hash='plano'},
- myplans(){sheet(()=>['Os meus planos',plans().map(q=>{const on=cfg().plan===q.id;return`<div class="row"><b class="g">${esc(q.n)}</b>${on?'<small>Ativo</small>':`<button data-a="useplan" data-p="${q.id}">Usar</button>`}<button data-a="editplan" data-p="${q.id}">Editar</button></div>`}).join('')+'<button class="pri go" style="margin-top:14px" data-a="plans">Novo plano</button>'])},
- plans(){sheet(()=>['Novo plano',tplCards()])},
- tpls(){sheet(()=>['Modelos',TPL.map((x,i)=>`<button class="row" data-a="tpl" data-i="${i}"><span class="g"><b>${x.n}</b><small>${x.d}</small></span>${ic('r')}</button>`).join('')])},
- useplan(b){setCfg({plan:b.dataset.p})},editplan(b){ui.plan=b.dataset.p;closeAll();keep();location.hash='plano'},
+ past(){sheet(()=>['Que treino fizeste?',[...treinos().map(d=>`<button class="row" data-a="past2" data-d="${d.id}"><b>${esc(d.n)}</b></button>`),'<button class="row" data-a="past2" data-d=""><b>Treino livre</b></button>'].join('')])},
+ past2(b){ensure();const d=treino(b.dataset.d);closeAll();begin({n:d?d.n:'Treino livre',plan:d?d.p:null,day:d?d.id:null,ex:d?d.ex:[],date:L.add(today(),-1),st:null},'editing')},
+ novo(){sheet(()=>['Novo treino','<button class="pri go" data-a="zero">Criar do zero</button><button class="txt" style="width:100%" data-a="tpls">Ver modelos</button>'])},
+ zero(){novoTreino('',[])},
+ tpls(){sheet(()=>['Modelos',TPL.map((x,i)=>x.days.map((d,j)=>`<button class="row" data-a="tpl" data-i="${i}" data-j="${j}"><span class="g"><b>${d.n}</b><small>${d.e.length} exercícios</small></span>${ic('r')}</button>`).join('')).join('')])},
+ tpl(b){const d=TPL[b.dataset.i].days[b.dataset.j];novoTreino(d.n,d.e.map(([e,n])=>planEx(e,n)))},
  more(){ui.lim=(ui.lim||5)+20;render()},allx(){ui.allx=1;render()},
  ok(b){const i=+b.dataset.x,j=+b.dataset.j,s=cur(),q=s.ex[i].sets[j],e=ex(s.ex[i].e);
   if(!q.ok){if(q.w==null){if(e.eq==='Peso corporal')q.w=0;else{$(`#iw${i}-${j}`).focus();toast('Falta a carga');return}}if(!q.r){$(`#ir${i}-${j}`).focus();toast('Faltam as repetições');return}q.at=Date.now()}
   q.ok=!q.ok;ui.fi=q.ok&&s.ex[i].sets.every(z=>z.ok)?null:i;ui.sj=q.ok?null:j;Store.put(slot(),s);navigator.vibrate?.(12)},
- dsel(b){ui.dsel=b.dataset.d;render()},mode(){ui.list=!ui.list;ui.fi=ui.sj=null;keep();render()},fgo(b){ui.fi=+b.dataset.x;ui.sj=null;render()},fset(b){ui.sj=+b.dataset.j;render()},fnext(){ui.fi=ui.sj=null;render()},
+ mode(){ui.list=!ui.list;ui.fi=ui.sj=null;keep();render()},fgo(b){ui.fi=+b.dataset.x;ui.sj=null;render()},fset(b){ui.sj=+b.dataset.j;render()},fnext(){ui.fi=ui.sj=null;render()},
  st(b){const{x,j,z,v}=b.dataset,s=cur(),q=s.ex[x].sets[j];setVal(x,j,z,Math.max(0,Math.round(((q[z]||0)+ +v)*100)/100))},
  allok(b){mutate(s=>{const x=s.ex[b.dataset.x],bw=ex(x.e).eq==='Peso corporal';let miss=0;for(const q of x.sets){if(q.w==null&&bw)q.w=0;if(q.w!=null&&q.r)q.ok=true;else miss++}if(miss)toast('Preenche a carga nas séries em falta')})},
  addset(b){mutate(s=>{const x=s.ex[b.dataset.x],l=x.sets.at(-1);ui.sj=null;x.sets.push(l?{w:l.w,r:l.r,t:'N'}:{w:null,r:x.lo,t:'N'})})},
@@ -324,11 +323,9 @@ const A={
  hm(b){ui.hm=mshift(ui.hm||today().slice(0,7),+b.dataset.n);render()},pm(b){ui.pm=mshift(ui.pm||today().slice(0,7),+b.dataset.n);render()},pw(b){ui.pw=L.add(ui.pw||L.monday(today()),+b.dataset.n);render()},
  padd(b){const i=+b.dataset.d;picker('Adicionar exercício',id=>pmut(p=>{p.days[i].ex.push(planEx(id))}))},
  pmenu(b){const i=+b.dataset.d,j=+b.dataset.j,L0=Store.get(ui.plan).days[i].ex,n=L0.length,e=ex(L0[j].e);A.pm2=c=>{const k=c.dataset.k;close();if(k==='sw')picker('Substituir por',id=>pmut(p=>{const o=p.days[i].ex[j];p.days[i].ex[j]={...planEx(id),sets:o.sets}}));else if(k==='r')A.prm({dataset:{d:i,j}});else pmut(p=>swap(p.days[i].ex,j,k==='u'?j-1:j+1))};
-  sheet(()=>[sn(e),[['sw','Substituir exercício'],...(j?[['u','Mover para cima']]:[]),...(j<n-1?[['d','Mover para baixo']]:[]),['r','Remover do dia']].map(([k,l])=>`<button class="row ${k==='r'?'bad':''}" data-a="pm2" data-k="${k}"><b>${l}</b></button>`).join('')])},
+  sheet(()=>[sn(e),[['sw','Substituir exercício'],...(j?[['u','Mover para cima']]:[]),...(j<n-1?[['d','Mover para baixo']]:[]),['r','Remover do treino']].map(([k,l])=>`<button class="row ${k==='r'?'bad':''}" data-a="pm2" data-k="${k}"><b>${l}</b></button>`).join('')])},
  prm(b){const o=Store.get(ui.plan),k=ui.plan;pmut(p=>{p.days[b.dataset.d].ex.splice(b.dataset.j,1)});toast('Exercício removido',()=>Store.put(k,o))},
- dadd(){pmut(p=>{p.days.push({id:uid('d'),n:'Treino '+String.fromCharCode(65+p.days.length%26),ex:[]})})},
- dmenu(b){const i=+b.dataset.d,n=Store.get(ui.plan).days.length;A.dm=c=>{const k=c.dataset.k,o=Store.get(ui.plan),pid=ui.plan;close();pmut(p=>{if(k==='u')swap(p.days,i,i-1);if(k==='d')swap(p.days,i,i+1);if(k==='c')p.days.splice(i+1,0,{...structuredClone(p.days[i]),wd:null,id:uid('d'),n:p.days[i].n+' (cópia)'});if(k==='r')p.days.splice(i,1)});if(k==='r')toast('Dia removido',()=>Store.put(pid,o))};sheet(()=>[`Dia ${i+1}`,[['c','Duplicar dia'],...(i?[['u','Mover para cima']]:[]),...(i<n-1?[['d','Mover para baixo']]:[]),...(n>1?[['r','Remover dia']]:[])].map(([k,l])=>`<button class="row" data-a="dm" data-k="${k}"><b>${l}</b></button>`).join('')])},
- pdel(){const id=ui.plan;location.hash='treinar';remove(id,'Plano apagado. O histórico mantém-se')},
+ pdel(){const k=ui.plan,o=Store.get(k),w=where();w.p.days.splice(w.i,1);Store.put(k,w.p,true);location.hash='treinar';toast('Treino apagado. O histórico mantém-se',()=>Store.put(k,o))},
  exp(){save('treinos-habitos-'+today()+'.json',JSON.stringify({app:'treinos-habitos',v:1,docs:Store.dump()}),'application/json')},
  csv(){const q=s=>'"'+String(s??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';save('series-'+today()+'.csv','\ufeff'+['Data;Treino;Exercício;Músculo;Série;Tipo;Kg;Reps;RIR',...sess().flatMap(s=>s.ex.flatMap(x=>x.sets.map((z,i)=>[s.date,q(s.n),q(ex(x.e).n),q(ex(x.e).m),i+1,TY[z.t],String(z.w??'').replace('.',','),z.r,z.i??''].join(';'))))].join('\r\n'),'text/csv')},
 };
@@ -347,8 +344,7 @@ const I={
  sn(t){mutate(s=>{s.n=t.value},1)},sno(t){mutate(s=>{s.note=t.value},1)},xn(t){mutate(s=>{s.ex[t.dataset.x].note=t.value},1)},
  sd(t,ev){if(ev==='change'&&t.value&&t.value<=today())mutate(s=>{s.date=t.value})},
  set(t){const{x,j,z}=t.dataset;let v=t.value.trim()===''?null:num(t.value);if(v!=null&&z!=='w')v=Math.round(v);setVal(x,j,z,v,t)},
- pn(t){pmut(p=>{p.n=t.value||'Plano'},1)},dn(t){pmut(p=>{p.days[t.dataset.d].n=t.value||'Treino'},1)},
- dw(t,ev){if(ev==='change')pmut(p=>{const d=p.days[t.dataset.d];if(t.value==='')delete d.wd;else d.wd=+t.value},1)},
+ dn(t){pmut(p=>{p.days[t.dataset.d].n=t.value||'Treino'},1)},
  pe(t){const v=Math.round(num(t.value)||0),{d,j,k}=t.dataset;if(v>=1)pmut(p=>{p.days[d].ex[j][k]=Math.min(v,k==='sets'?15:600)},1)},
  hf(t,ev){if(ev==='change')A.hf()},ov(t,ev){if(ev!=='change')return;const v=t.value.trim();if(v&&!ytId(v)){toast('O link tem de começar por https://');return}Store.put('o-'+t.dataset.e,{...Store.get('o-'+t.dataset.e),k:'ov',v});paint()},ort(t,ev){if(ev==='change')Store.put('o-'+t.dataset.e,{...Store.get('o-'+t.dataset.e),k:'ov',rt:+t.value})},oi(t,ev){if(ev!=='change')return;const n=num(t.value);if(!n){toast('Escreve um valor acima de zero');return}Store.put('o-'+t.dataset.e,{...Store.get('o-'+t.dataset.e),k:'ov',inc:n})},
  cg(t,ev){if(ev==='change')setCfg({goal:+t.value})},cr(t,ev){if(ev==='change')setCfg({rir:t.checked})},
@@ -361,13 +357,13 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches?.('
 
 // ---------- Navegação ----------
 let ui={};try{ui=JSON.parse(Store.ls.get('ui')||'{}')}catch{}
-const keep=()=>Store.ls.set('ui',JSON.stringify({slot:ui.slot,plan:ui.plan,list:ui.list}));
+const keep=()=>Store.ls.set('ui',JSON.stringify({slot:ui.slot,plan:ui.plan,day:ui.day,list:ui.list}));
 const TABS=[['hoje','Hoje'],['treinar','Treinar'],['progresso','Progresso'],['habitos','Hábitos'],['exercicios','Exercícios']];
 const route=()=>V[location.hash.slice(1)]?location.hash.slice(1):'hoje';
 let last=null,late=false,hold=false;
 function render(){
   const r=route(),y=scrollY,g=$('#hgrid')?.scrollLeft,fid=main.contains(document.activeElement)&&document.activeElement.id,ch=r!==last;
-  main.innerHTML=V[r]();document.body.classList.toggle('full',r==='treino'||r==='plano');
+  main.innerHTML=V[r]();document.body.classList.toggle('full',r==='treino'||r==='editar');
   $('#tabs').innerHTML=TABS.map(([k,l])=>`<a href="#${k}" ${k===r?'aria-current="page"':''} aria-label="${l}">${ic(k)}<span>${l}</span></a>`).join('');
   if(ch){scrollTo(0,0);last=r;keep()}else{scrollTo(0,y);if(fid)document.getElementById(fid)?.focus({preventScroll:true})}
   const G=$('#hgrid');if(G)G.scrollLeft=g??Math.max(0,($('#now')?.offsetLeft||0)-G.clientWidth+48);
